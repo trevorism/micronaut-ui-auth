@@ -1,3 +1,8 @@
+## 1.2.0
+
+Depend on micronaut-security-utils 3.3.0: routes that require `system` or `admin` refuse tokens that carry a tenant claim unless they set `@Secure(allowTenant = true)`.
+Upgrade to Gradle 9.9.4, Micronaut 5.2.30 and Micronaut Security 5.5.4, Gson 2.15.0 and SLF4J 2.0.20.
+
 ## 1.1.0
 
 Let logout and refresh accept any content type. Both take no request body, but
