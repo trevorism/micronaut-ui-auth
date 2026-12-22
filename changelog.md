@@ -1,3 +1,9 @@
+## 1.3.0
+
+Read session tokens with the shared `TokenVerifier` from micronaut-security-utils 3.4.1, so RS256 tokens signed by a key in
+auth's published key set are accepted alongside legacy HS512 tokens. Sessions still require issuer `https://trevorism.com`.
+`isSigningKeyUsable()` still reports the legacy `signingKey`, because auth issues HS512 access tokens until it moves to RS256.
+
 ## 1.2.0
 
 Depend on micronaut-security-utils 3.3.0: routes that require `system` or `admin` refuse tokens that carry a tenant claim unless they set `@Secure(allowTenant = true)`.

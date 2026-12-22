@@ -38,7 +38,7 @@ class UiAuthControllerTest {
         return new UiAuthController(configuration,
                 new PublicOriginResolver(),
                 new SessionCookieWriter(new CookieDomainPolicy(configuration)),
-                new SessionClaimsReader(TestTokens.propertiesProvider()),
+                TestTokens.reader(TestTokens.propertiesProvider()),
                 authProviderClient);
     }
 
@@ -94,7 +94,7 @@ class UiAuthControllerTest {
         UiAuthController controller = new UiAuthController(configuration,
                 new PublicOriginResolver(),
                 new SessionCookieWriter(new CookieDomainPolicy(configuration)),
-                new SessionClaimsReader(TestTokens.propertiesProvider()),
+                TestTokens.reader(TestTokens.propertiesProvider()),
                 authProviderClient);
 
         HttpResponse<?> response = controller.login(null, request("/api/auth/login"));
