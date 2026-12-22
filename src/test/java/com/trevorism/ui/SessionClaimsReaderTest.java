@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionClaimsReaderTest {
 
-    private final SessionClaimsReader reader = new SessionClaimsReader(TestTokens.propertiesProvider());
+    private final SessionClaimsReader reader = TestTokens.reader(TestTokens.propertiesProvider());
 
     @Test
     void testReadsClaimsFromValidToken() {
@@ -57,14 +57,14 @@ class SessionClaimsReaderTest {
 
     @Test
     void testMissingSigningKeyIsRejectedWithoutThrowing() {
-        SessionClaimsReader broken = new SessionClaimsReader(property -> null);
+        SessionClaimsReader broken = TestTokens.reader(property -> null);
 
         assertNull(broken.read(TestTokens.token("tester", Roles.USER, 900)));
     }
 
     @Test
     void testUnreadableSigningKeyPropertyIsRejectedWithoutThrowing() {
-        SessionClaimsReader broken = new SessionClaimsReader(property -> {
+        SessionClaimsReader broken = TestTokens.reader(property -> {
             throw new IllegalStateException("secrets.properties is not on the classpath");
         });
 
@@ -73,7 +73,7 @@ class SessionClaimsReaderTest {
 
     @Test
     void testUnusableSigningKeyValueIsRejectedWithoutThrowing() {
-        SessionClaimsReader broken = new SessionClaimsReader(property -> "tooshort");
+        SessionClaimsReader broken = TestTokens.reader(property -> "tooshort");
 
         assertNull(broken.read(TestTokens.token("tester", Roles.USER, 900)));
     }
@@ -81,9 +81,9 @@ class SessionClaimsReaderTest {
     @Test
     void testSigningKeyHealthIsReportedSeparatelyFromTokenValidity() {
         assertTrue(reader.isSigningKeyUsable());
-        assertFalse(new SessionClaimsReader(property -> null).isSigningKeyUsable());
-        assertFalse(new SessionClaimsReader(property -> "tooshort").isSigningKeyUsable());
-        assertFalse(new SessionClaimsReader(property -> {
+        assertFalse(TestTokens.reader(property -> null).isSigningKeyUsable());
+        assertFalse(TestTokens.reader(property -> "tooshort").isSigningKeyUsable());
+        assertFalse(TestTokens.reader(property -> {
             throw new IllegalStateException("no secrets.properties");
         }).isSigningKeyUsable());
     }
@@ -98,9 +98,7 @@ class SessionClaimsReaderTest {
 
     @Test
     void testProductionShapedTokenIsReadable() {
-        SessionClaimsReader hs512Reader = new SessionClaimsReader(property -> TestTokens.HS512_SIGNING_KEY);
-
-        SessionClaims claims = hs512Reader.read(TestTokens.productionShapedToken("agent", Roles.USER));
+        SessionClaims claims = reader.read(TestTokens.productionShapedToken("agent", Roles.USER));
 
         assertNotNull(claims);
         assertEquals("agent", claims.username());
@@ -108,5 +106,23 @@ class SessionClaimsReaderTest {
         assertEquals("CRE", claims.permissions());
         assertNull(claims.tenant());
         assertNotNull(claims.expiresAt());
+    }
+
+    @Test
+    void testReadsAnRs256TokenSignedByAPublishedKeyWithoutALegacySigningKey() {
+        SessionClaimsReader rs256Reader = TestTokens.reader(property -> null);
+
+        SessionClaims claims = rs256Reader.read(TestTokens.rs256Token("agent", Roles.ADMIN, TestTokens.PUBLISHED));
+
+        assertNotNull(claims);
+        assertEquals("agent", claims.username());
+        assertTrue(claims.isAdmin());
+        assertEquals("CRE", claims.permissions());
+        assertNotNull(claims.expiresAt());
+    }
+
+    @Test
+    void testRs256TokenSignedByAnUnpublishedKeyIsRejected() {
+        assertNull(reader.read(TestTokens.rs256Token("agent", Roles.ADMIN, TestTokens.UNPUBLISHED)));
     }
 }
