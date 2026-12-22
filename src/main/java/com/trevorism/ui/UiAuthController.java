@@ -114,7 +114,7 @@ public class UiAuthController {
         SessionClaims refreshed = claimsReader.read(accessToken);
         if (refreshed == null) {
             MutableHttpResponse<Object> cleared = HttpResponse.ok(unauthenticatedBody());
-            if (claimsReader.isSigningKeyUsable()) {
+            if (accessToken == null || claimsReader.canVerifySessions()) {
                 applyCookies(cleared, cookieWriter.clearedCookies(origin));
             }
             return cleared;
@@ -134,7 +134,7 @@ public class UiAuthController {
         String accessToken = authProviderClient.redeemRefreshToken(refreshToken);
         SessionClaims claims = claimsReader.read(accessToken);
         if (claims == null) {
-            if (!claimsReader.isSigningKeyUsable()) {
+            if (accessToken != null && !claimsReader.canVerifySessions()) {
                 return HttpResponse.serverError();
             }
             return clearedUnauthorized(origin);

@@ -30,6 +30,10 @@ class UiAuthControllerTest {
     }
 
     private UiAuthController controller(StubHttpClient stub) {
+        return controller(stub, TestTokens.reader());
+    }
+
+    private UiAuthController controller(StubHttpClient stub, SessionClaimsReader claimsReader) {
         this.httpClient = stub;
         UiAuthConfiguration configuration = new UiAuthConfiguration();
         configuration.setPlatformDomains(List.of("trevorism.com"));
@@ -38,7 +42,7 @@ class UiAuthControllerTest {
         return new UiAuthController(configuration,
                 new PublicOriginResolver(),
                 new SessionCookieWriter(new CookieDomainPolicy(configuration)),
-                TestTokens.reader(TestTokens.propertiesProvider()),
+                claimsReader,
                 authProviderClient);
     }
 
@@ -94,7 +98,7 @@ class UiAuthControllerTest {
         UiAuthController controller = new UiAuthController(configuration,
                 new PublicOriginResolver(),
                 new SessionCookieWriter(new CookieDomainPolicy(configuration)),
-                TestTokens.reader(TestTokens.propertiesProvider()),
+                TestTokens.reader(),
                 authProviderClient);
 
         HttpResponse<?> response = controller.login(null, request("/api/auth/login"));
@@ -315,6 +319,55 @@ class UiAuthControllerTest {
 
         assertEquals(HttpStatus.UNAUTHORIZED, response.status());
         assertEquals(0L, cookie(response, SessionCookieWriter.SESSION_COOKIE).getMaxAge());
+    }
+
+    @Test
+    void testSessionKeepsCookiesWhenARedeemedTokenCannotBeVerified() {
+        String fresh = TestTokens.token("tester", Roles.USER, 900);
+
+        HttpResponse<?> response = controller(new StubHttpClient(fresh), TestTokens.readerWithUnreachableKeySet())
+                .session(null, "refresh.jwt", request("/api/auth/session"));
+
+        assertEquals(false, ((Map<?, ?>) response.body()).get("authenticated"));
+        assertNull(cookie(response, SessionCookieWriter.SESSION_COOKIE));
+        assertNull(cookie(response, SessionCookieWriter.REFRESH_COOKIE));
+    }
+
+    @Test
+    void testSessionClearsCookiesWhenARedeemedTokenIsInvalid() {
+        String forged = TestTokens.token("tester", Roles.USER, "RE", null, 900, TestTokens.UNPUBLISHED);
+
+        HttpResponse<?> response = controller(forged).session(null, "refresh.jwt", request("/api/auth/session"));
+
+        assertEquals(0L, cookie(response, SessionCookieWriter.REFRESH_COOKIE).getMaxAge());
+    }
+
+    @Test
+    void testSessionClearsCookiesWhenRefreshIsRefusedEvenBeforeKeysLoad() {
+        HttpResponse<?> response = controller(StubHttpClient.failing(401), TestTokens.readerWithUnreachableKeySet())
+                .session(null, "refresh.jwt", request("/api/auth/session"));
+
+        assertEquals(0L, cookie(response, SessionCookieWriter.REFRESH_COOKIE).getMaxAge());
+    }
+
+    @Test
+    void testRefreshAnswersServerErrorWhenARedeemedTokenCannotBeVerified() {
+        String fresh = TestTokens.token("tester", Roles.USER, 900);
+
+        HttpResponse<?> response = controller(new StubHttpClient(fresh), TestTokens.readerWithUnreachableKeySet())
+                .refresh("refresh.jwt", request("/api/auth/refresh"));
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.status());
+        assertNull(cookie(response, SessionCookieWriter.REFRESH_COOKIE));
+    }
+
+    @Test
+    void testRefreshIsUnauthorizedWhenRefusedEvenBeforeKeysLoad() {
+        HttpResponse<?> response = controller(StubHttpClient.failing(400), TestTokens.readerWithUnreachableKeySet())
+                .refresh("refresh.jwt", request("/api/auth/refresh"));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.status());
+        assertEquals(0L, cookie(response, SessionCookieWriter.REFRESH_COOKIE).getMaxAge());
     }
 
     @Test

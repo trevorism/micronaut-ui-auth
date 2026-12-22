@@ -1,3 +1,12 @@
+## 2.0.0
+
+Trust only auth's published key set, with micronaut-security-utils 4.0.0. Breaking: sessions signed with the former shared
+HS512 key are refused, and `SessionClaimsReader.isSigningKeyUsable()` is replaced by `canVerifySessions()`, which reports
+whether the key set is loaded. The reader no longer takes a `PropertiesProvider`.
+
+When auth refuses a refresh token, cookies are cleared. When auth returns a token this service cannot verify because it holds
+no usable keys, `/session` keeps the cookies and `/refresh` answers 500, so an outage of the key set doesn't sign everyone out.
+
 ## 1.3.0
 
 Read session tokens with the shared `TokenVerifier` from micronaut-security-utils 3.4.1, so RS256 tokens signed by a key in
