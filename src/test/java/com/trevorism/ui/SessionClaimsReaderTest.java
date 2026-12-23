@@ -11,11 +11,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionClaimsReaderTest {
 
-    private final SessionClaimsReader reader = TestTokens.reader(TestTokens.propertiesProvider());
+    private final SessionClaimsReader reader = TestTokens.reader();
 
     @Test
     void testReadsClaimsFromValidToken() {
-        String token = TestTokens.token("tester", Roles.USER, "RE", "tenant-a", 900, TestTokens.SIGNING_KEY);
+        String token = TestTokens.token("tester", Roles.USER, "RE", "tenant-a", 900, TestTokens.PUBLISHED);
 
         SessionClaims claims = reader.read(token);
 
@@ -41,10 +41,13 @@ class SessionClaimsReaderTest {
     }
 
     @Test
-    void testTokenSignedWithAnotherKeyIsRejected() {
-        String token = TestTokens.token("tester", Roles.USER, "RE", null, 900, TestTokens.OTHER_SIGNING_KEY);
+    void testTokenSignedByAnUnpublishedKeyIsRejected() {
+        assertNull(reader.read(TestTokens.token("tester", Roles.ADMIN, "RE", null, 900, TestTokens.UNPUBLISHED)));
+    }
 
-        assertNull(reader.read(token));
+    @Test
+    void testTokenSignedWithTheFormerSharedKeyIsRejected() {
+        assertNull(reader.read(TestTokens.tokenSignedWithTheFormerSharedKey("tester", Roles.ADMIN)));
     }
 
     @Test
@@ -56,42 +59,25 @@ class SessionClaimsReaderTest {
     }
 
     @Test
-    void testMissingSigningKeyIsRejectedWithoutThrowing() {
-        SessionClaimsReader broken = TestTokens.reader(property -> null);
-
-        assertNull(broken.read(TestTokens.token("tester", Roles.USER, 900)));
+    void testUnreachableKeySetIsRejectedWithoutThrowing() {
+        assertNull(TestTokens.readerWithUnreachableKeySet().read(TestTokens.token("tester", Roles.USER, 900)));
     }
 
     @Test
-    void testUnreadableSigningKeyPropertyIsRejectedWithoutThrowing() {
-        SessionClaimsReader broken = TestTokens.reader(property -> {
-            throw new IllegalStateException("secrets.properties is not on the classpath");
-        });
+    void testKeySetHealthIsReportedSeparatelyFromTokenValidity() {
+        assertFalse(reader.canVerifySessions());
+        assertNull(reader.read(TestTokens.token("tester", Roles.USER, "RE", null, 900, TestTokens.UNPUBLISHED)));
+        assertTrue(reader.canVerifySessions());
 
-        assertNull(broken.read(TestTokens.token("tester", Roles.USER, 900)));
-    }
-
-    @Test
-    void testUnusableSigningKeyValueIsRejectedWithoutThrowing() {
-        SessionClaimsReader broken = TestTokens.reader(property -> "tooshort");
-
-        assertNull(broken.read(TestTokens.token("tester", Roles.USER, 900)));
-    }
-
-    @Test
-    void testSigningKeyHealthIsReportedSeparatelyFromTokenValidity() {
-        assertTrue(reader.isSigningKeyUsable());
-        assertFalse(TestTokens.reader(property -> null).isSigningKeyUsable());
-        assertFalse(TestTokens.reader(property -> "tooshort").isSigningKeyUsable());
-        assertFalse(TestTokens.reader(property -> {
-            throw new IllegalStateException("no secrets.properties");
-        }).isSigningKeyUsable());
+        SessionClaimsReader unreachable = TestTokens.readerWithUnreachableKeySet();
+        unreachable.read(TestTokens.token("tester", Roles.USER, 900));
+        assertFalse(unreachable.canVerifySessions());
     }
 
     @Test
     void testTokenFromAnotherIssuerIsRejected() {
         String token = TestTokens.tokenWithIssuer("tester", Roles.USER, "RE", null, 900,
-                TestTokens.SIGNING_KEY, "https://evil.example.org");
+                TestTokens.PUBLISHED, "https://evil.example.org");
 
         assertNull(reader.read(token));
     }
@@ -106,23 +92,5 @@ class SessionClaimsReaderTest {
         assertEquals("CRE", claims.permissions());
         assertNull(claims.tenant());
         assertNotNull(claims.expiresAt());
-    }
-
-    @Test
-    void testReadsAnRs256TokenSignedByAPublishedKeyWithoutALegacySigningKey() {
-        SessionClaimsReader rs256Reader = TestTokens.reader(property -> null);
-
-        SessionClaims claims = rs256Reader.read(TestTokens.rs256Token("agent", Roles.ADMIN, TestTokens.PUBLISHED));
-
-        assertNotNull(claims);
-        assertEquals("agent", claims.username());
-        assertTrue(claims.isAdmin());
-        assertEquals("CRE", claims.permissions());
-        assertNotNull(claims.expiresAt());
-    }
-
-    @Test
-    void testRs256TokenSignedByAnUnpublishedKeyIsRejected() {
-        assertNull(reader.read(TestTokens.rs256Token("agent", Roles.ADMIN, TestTokens.UNPUBLISHED)));
     }
 }

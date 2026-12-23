@@ -1,16 +1,13 @@
 package com.trevorism.ui;
 
 import com.trevorism.JwksKeyCache;
-import com.trevorism.PropertiesProvider;
 import com.trevorism.TokenVerifier;
 import com.trevorism.micronaut.SecurityConstants;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Jwks;
-import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.RsaPublicJwk;
 
-import javax.crypto.SecretKey;
+import java.io.IOException;
 import java.security.KeyPair;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
@@ -20,10 +17,6 @@ import java.util.List;
 
 final class TestTokens {
 
-    static final String SIGNING_KEY =
-            "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
-    static final String OTHER_SIGNING_KEY =
-            "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTBmZWRjYmE5ODc2NTQzMjEwZmVkY2JhOTg3NjU0MzIxMA==";
     static final KeyPair PUBLISHED = Jwts.SIG.RS256.keyPair().build();
     static final KeyPair UNPUBLISHED = Jwts.SIG.RS256.keyPair().build();
     private static final RsaPublicJwk PUBLISHED_JWK = Jwks.builder().key((RSAPublicKey) PUBLISHED.getPublic()).idFromThumbprint().algorithm("RS256").publicKeyUse("sig").build();
@@ -32,53 +25,34 @@ final class TestTokens {
     private TestTokens() {
     }
 
-    static PropertiesProvider propertiesProvider() {
-        return property -> SIGNING_KEY;
+    static SessionClaimsReader reader() {
+        return new SessionClaimsReader(new TokenVerifier(new JwksKeyCache(() -> KEY_SET, Clock.systemUTC()), Clock.systemUTC()));
     }
 
-    static SessionClaimsReader reader(PropertiesProvider propertiesProvider) {
-        String legacySigningKey;
-        try {
-            legacySigningKey = propertiesProvider.getProperty(SecurityConstants.Config.SIGNING_KEY);
-        } catch (RuntimeException e) {
-            legacySigningKey = null;
-        }
-        TokenVerifier tokenVerifier = new TokenVerifier(new JwksKeyCache(() -> KEY_SET, Clock.systemUTC()), legacySigningKey, Clock.systemUTC());
-        return new SessionClaimsReader(propertiesProvider, tokenVerifier);
-    }
-
-    static String rs256Token(String subject, String role, KeyPair keyPair) {
-        Instant now = Instant.now();
-        return Jwts.builder()
-                .header().keyId(PUBLISHED_JWK.getId()).type(TokenVerifier.ACCESS_TOKEN_TYPE).and()
-                .subject(subject)
-                .issuer(SecurityConstants.Claims.EXPECTED_ISSUER)
-                .audience().add("trevorism.com").and()
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(900)))
-                .claim("role", role)
-                .claim("permissions", "CRE")
-                .signWith(keyPair.getPrivate(), Jwts.SIG.RS256)
-                .compact();
+    static SessionClaimsReader readerWithUnreachableKeySet() {
+        return new SessionClaimsReader(new TokenVerifier(new JwksKeyCache(() -> {
+            throw new IOException("auth is unreachable");
+        }, Clock.systemUTC()), Clock.systemUTC()));
     }
 
     static String token(String subject, String role, long secondsUntilExpiry) {
-        return token(subject, role, "CRUDE", null, secondsUntilExpiry, SIGNING_KEY);
+        return token(subject, role, "CRUDE", null, secondsUntilExpiry, PUBLISHED);
     }
 
-    static String token(String subject, String role, String permissions, String tenant, long secondsUntilExpiry, String signingKey) {
-        return tokenWithIssuer(subject, role, permissions, tenant, secondsUntilExpiry, signingKey,
-                SecurityConstants.Claims.EXPECTED_ISSUER);
+    static String token(String subject, String role, String permissions, String tenant, long secondsUntilExpiry, KeyPair keyPair) {
+        return tokenWithIssuer(subject, role, permissions, tenant, secondsUntilExpiry, keyPair, SecurityConstants.Claims.EXPECTED_ISSUER);
     }
 
     static String tokenWithIssuer(String subject, String role, String permissions, String tenant,
-                                  long secondsUntilExpiry, String signingKey, String issuer) {
-        SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(signingKey));
+                                  long secondsUntilExpiry, KeyPair keyPair, String issuer) {
+        Instant expiration = Instant.now().plusSeconds(secondsUntilExpiry);
         var builder = Jwts.builder()
+                .header().keyId(PUBLISHED_JWK.getId()).type(TokenVerifier.ACCESS_TOKEN_TYPE).and()
                 .subject(subject)
                 .issuer(issuer)
-                .issuedAt(new Date())
-                .expiration(Date.from(Instant.now().plusSeconds(secondsUntilExpiry)));
+                .audience().add("trevorism.com").and()
+                .issuedAt(Date.from(expiration.minusSeconds(900)))
+                .expiration(Date.from(expiration));
         if (role != null) {
             builder.claim("role", role);
         }
@@ -88,23 +62,35 @@ final class TestTokens {
         if (tenant != null) {
             builder.claim("tenant", tenant);
         }
-        return builder.signWith(key).compact();
+        return builder.signWith(keyPair.getPrivate(), Jwts.SIG.RS256).compact();
     }
 
     static String productionShapedToken(String subject, String role) {
-        SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(SIGNING_KEY));
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .header().keyId(PUBLISHED_JWK.getId()).type(TokenVerifier.ACCESS_TOKEN_TYPE).and()
+                .subject(subject)
+                .issuer(SecurityConstants.Claims.EXPECTED_ISSUER)
+                .audience().add(List.of("trevorism.com")).and()
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(900)))
+                .id("6f1c2a8e-0d4b-4a37-9e55-1b7c3f2d9a10")
+                .claim("role", role)
+                .claim("dbId", "4856675479584768")
+                .claim("entityType", "user")
+                .claim("permissions", "CRE")
+                .signWith(PUBLISHED.getPrivate(), Jwts.SIG.RS256)
+                .compact();
+    }
+
+    static String tokenSignedWithTheFormerSharedKey(String subject, String role) {
         return Jwts.builder()
                 .subject(subject)
                 .issuer(SecurityConstants.Claims.EXPECTED_ISSUER)
                 .issuedAt(new Date())
                 .expiration(Date.from(Instant.now().plusSeconds(900)))
-                .audience().add(List.of("trevorism.com")).and()
                 .claim("role", role)
-                .claim("dbId", "4856675479584768")
-                .claim("entityType", "user")
-                .claim("permissions", "CRE")
-                .compressWith(Jwts.ZIP.GZIP)
-                .signWith(key)
+                .signWith(Jwts.SIG.HS512.key().build())
                 .compact();
     }
 }

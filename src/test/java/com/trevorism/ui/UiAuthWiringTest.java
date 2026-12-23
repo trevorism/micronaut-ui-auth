@@ -75,7 +75,7 @@ class UiAuthWiringTest {
     }
 
     @Test
-    void testSigningKeyIsReadThroughTheInjectedPropertiesProvider() {
+    void testSessionClaimsReaderIsWiredWithTheSharedVerifier() {
         try (ApplicationContext context = ApplicationContext.run()) {
             SessionClaimsReader reader = context.getBean(SessionClaimsReader.class);
 
