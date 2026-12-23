@@ -1,3 +1,8 @@
+## 2.0.1
+
+Align with Micronaut platform 5.2.11 and micronaut-security-utils 4.0.1: micronaut-security-annotations 5.4.4 and slf4j
+2.0.18, the platform's versions.
+
 ## 2.0.0
 
 Trust only auth's published key set, with micronaut-security-utils 4.0.0. Breaking: sessions signed with the former shared
